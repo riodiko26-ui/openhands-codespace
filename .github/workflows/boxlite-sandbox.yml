@@ -42,7 +42,7 @@ jobs:
           BOXLITE_VERSION=v0.16.0 sh /tmp/install-boxlite.sh
           "$HOME/.local/bin/boxlite" --version
           python3 -m venv /tmp/blvenv
-          /tmp/blvenv/bin/pip install -q boxlite==0.16.0
+          /tmp/blvenv/bin/pip install -q boxlite==0.15.0
       - name: Jalankan skrip di dalam micro-VM
         env:
           BL_IMAGE: ${{ inputs.image }}
