@@ -1,0 +1,42 @@
+name: boxlite-test
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Cek KVM
+        run: |
+          ls -l /dev/kvm || echo "KVM TIDAK ADA"
+          grep -m1 flags /proc/cpuinfo | tr ' ' '\n' | grep -E '^(vmx|svm)$' || true
+          nproc; free -m | head -2
+          sudo chmod 666 /dev/kvm || true
+      - name: Pasang BoxLite (unduh skrip, periksa, jalankan)
+        run: |
+          curl -fsSL https://sh.boxlite.ai -o /tmp/install-boxlite.sh
+          head -40 /tmp/install-boxlite.sh
+          sh /tmp/install-boxlite.sh
+          export PATH="$HOME/.local/bin:$PATH"
+          boxlite --version || boxlite version || true
+      - name: Uji jalankan image OCI
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          time boxlite run alpine:latest echo "halo-dari-boxlite-alpine"
+          time boxlite run python:slim python -c "print('halo-dari-boxlite-python')"
+      - name: Uji SDK Python (persistensi antar-exec)
+        run: |
+          python3 -m venv /tmp/blvenv
+          /tmp/blvenv/bin/pip install -q boxlite
+          /tmp/blvenv/bin/python - <<'PY'
+          import asyncio, boxlite
+          async def main():
+              async with boxlite.SimpleBox(image="python:slim") as box:
+                  r1 = await box.exec("sh", "-c", "echo isi-persisten > /tmp/catatan.txt && cat /tmp/catatan.txt")
+                  print("exec1:", r1.stdout.strip())
+                  r2 = await box.exec("cat", "/tmp/catatan.txt")
+                  print("exec2:", r2.stdout.strip())
+                  r3 = await box.exec("sh", "-c", "curl -s -m 5 https://example.com -o /dev/null -w '%{http_code}' || echo egress-gagal")
+                  print("egress:", r3.stdout.strip())
+          asyncio.run(main())
+          PY
