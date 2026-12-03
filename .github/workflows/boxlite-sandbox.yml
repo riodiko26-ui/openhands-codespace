@@ -63,15 +63,17 @@ jobs:
           b64 = base64.b64encode(skrip.encode()).decode()
 
           async def main() -> int:
+              opts = {}
+              if allow:
+                  opts["network"] = boxlite.NetworkSpec(
+                      outbound=boxlite.OutboundNetworkSpec(mode="enabled", allow_net=allow)
+                  )
               async with boxlite.SimpleBox(
                   image=image,
                   memory_mib=int(os.environ["BL_MEMORY"]),
                   cpus=float(os.environ["BL_CPUS"]),
+                  **opts,
               ) as box:
-                  if allow:
-                      await box.network.update_outbound(
-                          boxlite.OutboundNetworkSpec(mode="enabled", allow_net=allow)
-                      )
                   r = await box.exec(
                       "sh", "-c",
                       f"echo {b64} | base64 -d > /tmp/skrip-sandbox.sh && sh /tmp/skrip-sandbox.sh",
