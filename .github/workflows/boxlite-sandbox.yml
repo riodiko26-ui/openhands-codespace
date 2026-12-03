@@ -1,0 +1,96 @@
+name: boxlite-sandbox
+# Sandbox micro-VM BoxLite untuk menjalankan skrip tak tepercaya secara terisolasi.
+# Hanya untuk target/pekerjaan yang diotorisasi Tuan Muda (gerbang otorisasi rumah berlaku).
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: "Image OCI untuk box"
+        default: "python:slim"
+      skrip:
+        description: "Skrip shell yang dijalankan di dalam box"
+        required: true
+      allow_net:
+        description: "Daftar host egress yang diizinkan, pisah koma (kosong = jaringan keluar tertutup)"
+        default: ""
+      timeout_detik:
+        description: "Batas waktu eksekusi skrip (detik)"
+        default: "300"
+      memory_mib:
+        description: "Batas memori box (MiB)"
+        default: "1024"
+      cpus:
+        description: "Batas CPU box"
+        default: "2"
+permissions:
+  contents: read
+concurrency:
+  group: boxlite-sandbox
+  cancel-in-progress: false
+jobs:
+  sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Siapkan KVM
+        run: |
+          ls -l /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Pasang BoxLite v0.16.0 (checksum terverifikasi installer)
+        run: |
+          curl -fsSL https://sh.boxlite.ai -o /tmp/install-boxlite.sh
+          BOXLITE_VERSION=v0.16.0 sh /tmp/install-boxlite.sh
+          "$HOME/.local/bin/boxlite" --version
+          python3 -m venv /tmp/blvenv
+          /tmp/blvenv/bin/pip install -q boxlite==0.16.0
+      - name: Jalankan skrip di dalam micro-VM
+        env:
+          BL_IMAGE: ${{ inputs.image }}
+          BL_SKRIP: ${{ inputs.skrip }}
+          BL_ALLOW_NET: ${{ inputs.allow_net }}
+          BL_TIMEOUT: ${{ inputs.timeout_detik }}
+          BL_MEMORY: ${{ inputs.memory_mib }}
+          BL_CPUS: ${{ inputs.cpus }}
+        run: |
+          /tmp/blvenv/bin/python - <<'PY'
+          import asyncio, base64, os, sys
+          import boxlite
+
+          image = os.environ["BL_IMAGE"]
+          skrip = os.environ["BL_SKRIP"]
+          allow = [h.strip() for h in os.environ.get("BL_ALLOW_NET", "").split(",") if h.strip()]
+          timeout = float(os.environ["BL_TIMEOUT"])
+          b64 = base64.b64encode(skrip.encode()).decode()
+
+          async def main() -> int:
+              opts = {}
+              if allow:
+                  opts["allow_net"] = allow
+              async with boxlite.SimpleBox(
+                  image=image,
+                  memory_mib=int(os.environ["BL_MEMORY"]),
+                  cpus=float(os.environ["BL_CPUS"]),
+                  **opts,
+              ) as box:
+                  r = await box.exec(
+                      "sh", "-c",
+                      f"echo {b64} | base64 -d > /tmp/skrip-sandbox.sh && sh /tmp/skrip-sandbox.sh",
+                      timeout=timeout,
+                  )
+                  with open("sandbox-output.txt", "w") as f:
+                      f.write("=== STDOUT ===\n" + (r.stdout or "") + "\n=== STDERR ===\n" + (r.stderr or "") + f"\n=== EXIT {r.exit_code} ===\n")
+                  print(r.stdout or "")
+                  if r.stderr:
+                      print("--- stderr ---", file=sys.stderr)
+                      print(r.stderr, file=sys.stderr)
+                  return r.exit_code
+
+          sys.exit(asyncio.run(main()))
+          PY
+      - name: Unggah keluaran sandbox
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sandbox-output
+          path: sandbox-output.txt
+          if-no-files-found: ignore
