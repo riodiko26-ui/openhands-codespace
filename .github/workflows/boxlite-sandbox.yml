@@ -63,11 +63,11 @@ jobs:
           b64 = base64.b64encode(skrip.encode()).decode()
 
           async def main() -> int:
-              opts = {}
               if allow:
-                  opts["network"] = boxlite.NetworkSpec(
-                      outbound=boxlite.OutboundNetworkSpec(mode="enabled", allow_net=allow)
-                  )
+                  outbound = boxlite.OutboundNetworkSpec(mode="enabled", allow_net=allow)
+              else:
+                  outbound = boxlite.OutboundNetworkSpec(mode="disabled")
+              opts = {"network": boxlite.NetworkSpec(outbound=outbound)}
               async with boxlite.SimpleBox(
                   image=image,
                   memory_mib=int(os.environ["BL_MEMORY"]),
